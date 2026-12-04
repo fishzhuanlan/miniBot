@@ -1,0 +1,97 @@
+# 小灵 (minibot) 身体配置
+robot_name: 小灵
+
+wake_words: [小灵, 小玲, 小凌, 小霖, 晓灵, 灵灵]   # ASR 常见误听变体
+wake_match_head_chars: 5        # 唤醒词须出现在转写前 N 个字符内
+
+wakegate:                       # 本地唤醒门卫：拦截非唤醒语音，云端ASR只为真实对话付费
+  enabled: true
+  model_path: body/models/whisper-tiny
+  pinyin_patterns: [xiaoling, lingling, xiaolin]  # 拼音模糊匹配（同音字/繁体全兼容）
+
+conversation:
+  window_min: 10                # 唤醒后免唤醒对话窗口
+
+audio:
+  sample_rate: 16000
+  input_device: null            # null = 系统默认输入（英特尔智音端点，健康时信号最好）
+  input_device_names: []        # 备胎名单。本机教训(2026-10-27)：智音端点被强杀进程
+                                # 搞死过一次(送全零)，当时只有「阵列2」回调可用但电平
+                                # 低40倍、「阵列3」信号好但只认sd.rec(占空比18%)。
+                                # 正常情况留空走默认；驱动再抽风时填 [麦克风阵列 2]
+  block_ms: 32                  # 采集块大小（毫秒），silero v5 支持 512 样本 @16k
+  volume: 0.9
+  block_ms: 32                  # 采集块大小（毫秒），silero v5 支持 512 样本 @16k
+  volume: 0.9
+
+vad:
+  model_path: body/models/silero_vad.onnx
+  chunk: 512                    # 固定 512（此模型构建仅支持该块大小）
+  threshold_start: 0.45         # 起始判定阈值
+  threshold_end: 0.35           # 结束判定阈值
+  min_speech_ms: 300            # 短于此的段丢弃
+  end_silence_ms: 500           # 连续静音多久封段
+  max_segment_s: 12             # 单段最大时长
+  pre_roll_ms: 300              # 触发前预滚缓冲
+  energy_gate: true             # 底噪水平直接跳过神经网络（省CPU的关键）
+  energy_gate_ratio: 1.8        # RMS 超底噪几倍才跑神经网络（此机麦克风电平低，已放低）
+
+voice:
+  name: zh-CN-XiaoyiNeural      # 晓伊：活泼年轻（盲听3号胜出）
+  rate: "+12%"
+  pitch: "+10Hz"                # 升调，更清纯
+  max_speak_chars: 220          # 超长截断
+
+asr:
+  url: https://open.bigmodel.cn/api/paas/v4/audio/transcriptions
+  model: glm-asr-2512
+  api_key_env: ANTHROPIC_AUTH_TOKEN
+  timeout_s: 20
+
+models:
+  conversation: null            # null = claude CLI 默认模型 (glm-5.3)
+  patrol: glm-4.5-air           # 心跳巡逻用便宜模型
+
+vision:
+  mode: direct                  # direct = 大脑直接读图（实测可用）; describe = glm-4.5v 转述备胎
+  model: glm-4.5v
+  url: https://open.bigmodel.cn/api/paas/v4/chat/completions
+  retention_hours: 24
+
+heartbeat:
+  interval_min: 30              # 与编程套餐额度共享，调稀防互抢
+  away_interval_min: 60
+  suppress_in_conversation: true
+
+away:
+  idle_threshold_min: 10        # 键鼠无输入多久算主人离开
+
+night:
+  start_hour: 23
+  end_hour: 8
+  mute_speech: true             # 身体层兜底静音（CLAUDE.md 约定之外的双保险）
+
+brain:
+  timeout_s: 120                 # 巡逻/系统事件的超时
+  timeout_conversation_s: 300    # 对话可能要执行命令/上网，放宽
+  max_requeue: 1
+  # 分场合能力：主人主动对话=全能力(可执行命令/上网)；自主巡逻/夜间=仅文件工具
+  tools_patrol: "Read Write Edit Glob Grep"
+  tools_conversation: "Read Write Edit Glob Grep Bash WebSearch WebFetch NotebookEdit"
+
+senses:
+  poll_interval_s: 30
+
+notify:                              # 主动联系主人（微信推送）
+  enabled: true
+  channel: serverchan                # serverchan（Server酱，免费5条/天）| pushplus
+  sendkey_file: state/serverchan.sendkey   # Server酱 SendKey 存这里（不进git）
+  token_file: state/pushplus.token         # pushplus 通道用（需实名，暂弃）
+  min_interval_s: 60                 # 限流：两条推送最小间隔
+
+voiceprint:                          # 声纹锁：只有主人能唤醒（本地CAM++，不花钱）
+  enabled: true
+  model_path: body/models/voiceprint/campplus_zh.onnx
+  profile_file: state/voiceprint.npz # 建档后生成（不进git）
+  threshold: 0.45                    # 相似度门槛。0.62太严：实测主人日常说话可低到0.497；
+                                    # 陌生人(合成声)-0.07。0.45=主人波动全容纳+外人仍全挡
